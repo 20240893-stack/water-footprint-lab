@@ -209,3 +209,167 @@ byId("product-select").addEventListener("change", showProduct);
 byId("quantity").addEventListener("input", showProduct);
 loadFoods();
 loadProducts();
+
+// 과제 2: 반도체 물발자국 시나리오
+async function loadScenarios() {
+  const panel = document.getElementById("industry-panel");
+  const section = document.createElement("section");
+  section.className = "card";
+  section.style.marginTop = "24px";
+
+  section.innerHTML = `
+    <h2>반도체 물발자국 시나리오</h2>
+    <p>단위: m³/일</p>
+    <p id="scenario-message" role="status">자료를 불러오는 중입니다.</p>
+    <div id="scenario-table" style="overflow-x:auto"></div>
+    <h3>시나리오별 담수 소비량</h3>
+    <p>■ 파랑: 공장 직접 소비　■ 주황: 전력 간접 소비</p>
+    <div id="scenario-chart"></div>
+  `;
+  panel.appendChild(section);
+
+  const message = document.getElementById("scenario-message");
+
+  try {
+    const columns = [
+      "scenario",
+      "direct_m3_day",
+      "power_kwh_day",
+      "water_l_kwh"
+    ];
+
+    // 기존 csv.js의 CSV 읽기 함수를 사용합니다.
+    const rows = await readTable("./data/scenarios.csv", columns);
+
+    const results = rows.map((row, index) => {
+      if (!row.scenario.trim()) {
+        throw new Error(`${index + 1}번째 행의 시나리오 이름이 비어 있습니다.`);
+      }
+
+      function readNumber(column) {
+        const raw = row[column].trim();
+
+        // 빈칸과 숫자 0을 구분합니다.
+        if (raw === "") {
+          throw new Error(`${index + 1}번째 행의 ${column}이 비어 있습니다.`);
+        }
+
+        const value = Number(raw);
+        if (!Number.isFinite(value) || value < 0) {
+          throw new Error(`${index + 1}번째 행의 ${column}에는 0 이상의 숫자를 입력하세요.`);
+        }
+
+        return value;
+      }
+
+      const direct = readNumber("direct_m3_day");
+      const power = readNumber("power_kwh_day");
+      const coefficient = readNumber("water_l_kwh");
+      const indirect = power * coefficient / 1000;
+      const total = direct + indirect;
+
+      if (!Number.isFinite(indirect) || !Number.isFinite(total)) {
+        throw new Error(`${index + 1}번째 행의 계산값이 너무 큽니다.`);
+      }
+
+      return { name: row.scenario, direct, indirect, total };
+    });
+
+    // 결과 표 만들기
+    const table = document.createElement("table");
+    table.style.cssText = "border-collapse:collapse;width:100%;text-align:left";
+    table.innerHTML = `
+      <thead>
+        <tr>
+          <th>시나리오</th>
+          <th>직접 D</th>
+          <th>간접 I</th>
+          <th>합계 T</th>
+        </tr>
+      </thead>
+    `;
+
+    const tbody = document.createElement("tbody");
+
+    results.forEach(result => {
+      const tr = document.createElement("tr");
+
+      [
+        result.name,
+        result.direct.toFixed(2),
+        result.indirect.toFixed(2),
+        result.total.toFixed(2)
+      ].forEach(value => {
+        const td = document.createElement("td");
+        td.textContent = value;
+        td.style.cssText = "padding:8px;border-bottom:1px solid #ddd";
+        tr.appendChild(td);
+      });
+
+      tbody.appendChild(tr);
+    });
+
+    table.appendChild(tbody);
+    document.getElementById("scenario-table").replaceChildren(table);
+
+    // 누적 막대그래프 만들기
+    const chart = document.getElementById("scenario-chart");
+    const maxValue = Math.max(...results.map(r => r.total), 1);
+    const chartHeight = 200;
+
+    const axisLabel = document.createElement("p");
+    axisLabel.textContent =
+      `세로축: 담수 소비량 (m³/일)　최댓값 ${maxValue.toFixed(2)}`;
+    chart.appendChild(axisLabel);
+
+    const bars = document.createElement("div");
+    bars.style.cssText = `
+      display:flex;
+      align-items:flex-end;
+      gap:24px;
+      height:${chartHeight + 45}px;
+      border-bottom:1px solid #777;
+      padding:0 12px;
+      overflow-x:auto;
+    `;
+
+    results.forEach(result => {
+      const column = document.createElement("div");
+      column.style.cssText =
+        "display:flex;flex-direction:column;align-items:center;min-width:80px";
+
+      const totalLabel = document.createElement("span");
+      totalLabel.textContent = result.total.toFixed(2);
+
+      const indirectBar = document.createElement("div");
+      indirectBar.style.cssText = `
+        width:60px;
+        height:${chartHeight * result.indirect / maxValue}px;
+        background:#e89938;
+      `;
+      indirectBar.title = `간접 소비 ${result.indirect.toFixed(2)} m³/일`;
+
+      const directBar = document.createElement("div");
+      directBar.style.cssText = `
+        width:60px;
+        height:${chartHeight * result.direct / maxValue}px;
+        background:#3478b9;
+      `;
+      directBar.title = `직접 소비 ${result.direct.toFixed(2)} m³/일`;
+
+      const name = document.createElement("span");
+      name.textContent = result.name;
+      name.style.cssText = "margin-top:6px;font-size:12px";
+
+      column.append(totalLabel, indirectBar, directBar, name);
+      bars.appendChild(column);
+    });
+
+    chart.appendChild(bars);
+    message.textContent = "시나리오 자료를 불러왔습니다.";
+  } catch (error) {
+    message.textContent = "입력 오류: " + error.message;
+  }
+}
+
+loadScenarios();
